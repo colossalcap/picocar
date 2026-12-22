@@ -1,0 +1,9 @@
+*.elf
+*.uf2
+*.map
+**/*.d
+**/*.o
+tools/elf2uf2
+
+tools/elf2uf2.exe
+*.uf2.info

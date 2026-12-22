@@ -1,0 +1,82 @@
+/**
+ * @file    cfg_barcode.h
+ * @brief   Configuration constants and compile-time checks for barcode decode.
+ * @owner   Buddy 3 (line, barcode)
+ * @kind    cfg
+ */
+
+#ifndef CFG_BARCODE_H
+#define CFG_BARCODE_H
+
+#include "../app_types.h"
+
+#define BAR_DO_BLACK_IS_HIGH      (true)  /* MEASURE: A3 */
+#define BAR_EDGE_REJECT_US        (1000u) /* chatter filter */
+/* LM393 chatter after a real transition (on-car 2026-11-10 21:09: echo
+   edges 1.0-2.1 ms after it, with random DO levels). An edge this soon
+   after an accepted transition is folded into it, and the capture takes
+   bar / space from alternation, not from DO (S3-U37). The narrowest
+   element (BAR_NARROW_MIN_UM) at 300 mm/s still lasts 5 ms.          */
+#define BAR_SETTLE_US             (4000u)
+/* LM393 chatter (on-car 2026-11-03): the module has no hysteresis and DO
+   flickers for longer than the 1 ms ISR filter at a bar edge (33 edges
+   for a 30-edge barcode, capture dropped "edge missed"). In barcode_task:
+   an element shorter than BAR_GLITCH_UM of travel (real ones are >= 1.5
+   mm) is a flicker: it is dropped and its time added to the next one;
+   and up to BAR_LEVEL_FIX_MAX edges per capture whose level reads the
+   same as the last one (read mid-flicker) take the alternating level.
+   Code 39 still validates the result.                                  */
+#define BAR_GLITCH_UM             (400u)  /* < 0.4 mm: chatter vs small bar */
+#define BAR_LEVEL_FIX_MAX         (3u)
+#define BAR_NARROW_MIN_UM         (1500u) /* half-scale narrow bar */
+#define BAR_WIDE_MAX_UM           (9000u) /* full-scale wide bar */
+#define BAR_DECODE_SPEED_MIN_MM_S (50u)
+/* S3-U40 (Hanz 2026-11-10 22:48): cruise is too fast for small, thin
+   barcodes. After the first bars of any barcode (S3-U45: no clean start
+   guard needed), always ask mission to back up and read the whole strip
+   at the slow reread speed. 0 = read at cruise and rewind only after a
+   failed read.                                                      */
+#define BAR_REREAD_ALWAYS         (1u)
+#define BAR_ELEMENTS              (29u) /* 3 chars x 9 + 2 gaps */
+#define BAR_CAPTURE_MAX           (32u)
+#define BAR_QUIET_MM              (30u) /* capture ends */
+#define BAR_COOLDOWN_MM           (150u)
+#define BAR_BRANCH_MIN_MM         (14u) /* single long bar = branch line */
+#define BAR_WIDE_RATIO_X10_MIN    (18u) /* wide >= 1.8 x narrow */
+/* Last split try, bars only (S3-U51): a grey bar read wide-ish. */
+#define BAR_SPLIT_RATIO_X10_LOW   (13u) /* wide bar >= 1.3 x narrow */
+#define BAR_RING_ENTRIES          (64u) /* power of two */
+#define BAR_MAP_ENTRIES           (8u)
+/* Bring-up diagnosis (S3-U36): keep the last raw edges and print them
+   after a failed capture. Set BAR_EDGE_LOG_ON to 0u for the demo. */
+#define BAR_EDGE_LOG_ON           (1u)
+#define BAR_EDGE_LOG_MAX          (48u) /* edges kept, ~1.5 barcodes */
+#define BAR_EDGE_LOG_EVERY        (4u)  /* task cycles per printed line */
+
+#if ((2u * BAR_EDGE_REJECT_US) >                                               \
+     ((BAR_NARROW_MIN_UM * 1000u) / APP_SPEED_PHYS_MAX_MM_S))
+#error "Edge filter would reject the narrowest bar at maximum speed"
+#endif
+
+#if (((BAR_WIDE_MAX_UM * 1000u) / BAR_DECODE_SPEED_MIN_MM_S) > (32767u * 16u))
+#error "Widest element at the slowest speed no longer fits 15 bits of 16 us"
+#endif
+
+/* Part C.4b: tie configuration constants to their stored field domains. */
+#if ((BAR_ELEMENTS > BAR_CAPTURE_MAX) || (BAR_CAPTURE_MAX > 63u))
+#error "BAR_CAPTURE_MAX must hold BAR_ELEMENTS and fit 6-bit N_ELEM (<= 63)"
+#endif
+
+#if ((0u == BAR_RING_ENTRIES) ||                                               \
+     (0u != (BAR_RING_ENTRIES & (BAR_RING_ENTRIES - 1u))) ||                   \
+     (BAR_RING_ENTRIES > 64u))
+#error "BAR_RING_ENTRIES must be a power of two and fit 6-bit index (<= 64)"
+#endif
+
+#if ((0u == BAR_MAP_ENTRIES) || (BAR_MAP_ENTRIES > APP_C39_CHAR_COUNT))
+#error "BAR_MAP_ENTRIES must be in 1..APP_C39_CHAR_COUNT"
+#endif
+
+#endif /* CFG_BARCODE_H */
+
+/*** end of file ***/
