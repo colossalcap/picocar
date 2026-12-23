@@ -35,7 +35,6 @@ import telem_cmd     # noqa: E402  (tools/, standard library only)
 import telem_decode  # noqa: E402
 from telem_fields import GROUPS  # noqa: E402
 
-APP_TYPES_H = os.path.join(REPO_DIR, "app_program", "app_types.h")
 CFG_TELEM_H = os.path.join(REPO_DIR, "app_program", "subsystem1",
                            "cfg_telem.h")
 OUT_JS = os.path.join(DASH_DIR, "telem_tables.js")
@@ -99,9 +98,8 @@ def enum_names(defines, prefix):
 
 def build():
     """The table object written to telem_tables.js."""
-    defines = read_defines(APP_TYPES_H)
+    defines = read_defines(telem_decode.APP_TYPES_H)
     consts = dict(defines)
-    telem = dict(read_defines(CFG_TELEM_H))
     topics = read_strings(CFG_TELEM_H)
     evt_names, um_per_count = telem_decode.read_app_types()
 
@@ -135,9 +133,6 @@ def build():
         "PROFILE_CLEAR_MM": consts["APP_PROFILE_CLEAR_MM"],
         "SCAN_ANGLE_MIN_DEG": consts["APP_SCAN_ANGLE_MIN_DEG"],
         "SCAN_ANGLE_STEP_DEG": consts["APP_SCAN_ANGLE_STEP_DEG"],
-        "STATE_PERIOD_MS": telem["TELEM_STATE_PERIOD_MS"],
-        "HB_EVERY_N_STATE": telem["TELEM_HB_EVERY_N_STATE"],
-        "CMD_MIN_GAP_MS": telem["TELEM_CMD_MIN_GAP_MS"],
         "TOPICS": {
             "STATE": topics["TELEM_TOPIC_STATE"],
             "EVENT": topics["TELEM_TOPIC_EVENT"],

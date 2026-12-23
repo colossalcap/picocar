@@ -809,9 +809,6 @@
      "PROFILE_CLEAR_MM": 1020,
      "SCAN_ANGLE_MIN_DEG": 30,
      "SCAN_ANGLE_STEP_DEG": 5,
-     "STATE_PERIOD_MS": 200,
-     "HB_EVERY_N_STATE": 5,
-     "CMD_MIN_GAP_MS": 100,
      "TOPICS": {
       "STATE": "c28/s",
       "EVENT": "c28/e",
