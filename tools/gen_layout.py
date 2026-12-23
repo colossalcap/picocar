@@ -114,6 +114,47 @@ def read_rows(csv_path):
     return rows
 
 
+def check_one_of(rec, name, allowed):
+    if rec[name] not in allowed:
+        raise LayoutError(rec["line"], "%s '%s' not in %s"
+                          % (name, rec[name], "/".join(allowed)))
+
+
+def check_width(rec):
+    """The stored range fits its bits, and wastes none (KINDS_MINIMAL)."""
+    line = rec["line"]
+    lowest = rec["min"] + rec["offset"]
+    highest = rec["max"] + rec["offset"]
+    top = (1 << rec["bits"]) - 1
+    if lowest < 0:
+        raise LayoutError(line, "min + offset = %d is negative" % lowest)
+    if highest > top:
+        raise LayoutError(line, "max + offset = %d does not fit %d bits "
+                          "(max %d)" % (highest, rec["bits"], top))
+    minimal = max(rec["needed"], 1)
+    if rec["kind"] in KINDS_MINIMAL and rec["bits"] != minimal:
+        raise LayoutError(line, "%s.%s is %d bits, %d needed: %s"
+                          % (rec["group"], rec["field"], rec["bits"], minimal,
+                             "wider than needed" if rec["bits"] > minimal
+                             else "narrower than its range"))
+
+
+def check_macro_names(rec):
+    """Every macro generated for this row is at most MACRO_NAME_MAX long."""
+    if rec["group_bits"] > 0:
+        suffixes = ["USED_BITS"]
+        field_suffixes = ("POS", "BITS", "MIN", "MAX", "OFFSET", "KIND")
+    else:
+        suffixes = ["TOTAL_BITS", "BYTES"]
+        field_suffixes = ("BITS", "MIN", "MAX", "OFFSET", "KIND")
+    for suffix in ["%s_%s" % (rec["field"], s) for s in field_suffixes] \
+            + suffixes:
+        name = "%s_%s" % (rec["group"], suffix)
+        if len(name) > MACRO_NAME_MAX:
+            raise LayoutError(rec["line"], "macro %s is %d characters (max %d)"
+                              % (name, len(name), MACRO_NAME_MAX))
+
+
 def validate(rows):
     """Checks every rule of B1.0.2 and returns the rows as typed records."""
     records = []
@@ -125,25 +166,17 @@ def validate(rows):
     for line, row in rows:
         rec = dict(row)
         rec["line"] = line
-        for name in ("group_bits", "bits", "min", "max", "offset"):
+        for name in ("group_bits", "bits", "min", "max", "offset", "lsb"):
             rec[name] = parse_int(row, name, line)
-        lsb = parse_int(row, "lsb", line)
-        if lsb < 1:
+        if rec["lsb"] < 1:
             raise LayoutError(line, "lsb must be >= 1")
-        rec["lsb"] = lsb
 
         group = rec["group"]
         field = rec["field"]
 
-        if rec["kind"] not in KINDS:
-            raise LayoutError(line, "kind '%s' not in %s"
-                              % (rec["kind"], "/".join(KINDS)))
-        if rec["class"] not in CLASSES:
-            raise LayoutError(line, "class '%s' not in %s"
-                              % (rec["class"], "/".join(CLASSES)))
-        if rec["owner"] not in OWNERS:
-            raise LayoutError(line, "owner '%s' not in %s"
-                              % (rec["owner"], "/".join(OWNERS)))
+        check_one_of(rec, "kind", KINDS)
+        check_one_of(rec, "class", CLASSES)
+        check_one_of(rec, "owner", OWNERS)
         if rec["group_bits"] not in GROUP_BITS_ALLOWED:
             raise LayoutError(line, "group_bits %d not in %s"
                               % (rec["group_bits"],
@@ -181,45 +214,14 @@ def validate(rows):
             records.append(rec)
             continue
 
-        if (rec["min"] + rec["offset"]) < 0:
-            raise LayoutError(line, "min + offset = %d is negative"
-                              % (rec["min"] + rec["offset"]))
-        top = (1 << rec["bits"]) - 1
-        if (rec["max"] + rec["offset"]) > top:
-            raise LayoutError(line, "max + offset = %d does not fit %d bits "
-                              "(max %d)" % (rec["max"] + rec["offset"],
-                                            rec["bits"], top))
-        if rec["kind"] in KINDS_MINIMAL:
-            minimal = max(rec["needed"], 1)
-            if rec["bits"] != minimal:
-                raise LayoutError(line, "%s.%s is %d bits, %d needed: %s"
-                                  % (group, field, rec["bits"], minimal,
-                                     "wider than needed"
-                                     if rec["bits"] > minimal
-                                     else "narrower than its range"))
-
+        check_width(rec)
         group_used[group] += rec["bits"]
         limit = rec["group_bits"]
         if (limit > 0) and (group_used[group] > limit):
             raise LayoutError(line, "group %s uses %d bits, more than its %d"
                               % (group, group_used[group], limit))
 
-        if limit > 0:
-            field_suffixes = ("POS", "BITS", "MIN", "MAX", "OFFSET", "KIND")
-            group_suffixes = ("USED_BITS",)
-        else:
-            field_suffixes = ("BITS", "MIN", "MAX", "OFFSET", "KIND")
-            group_suffixes = ("TOTAL_BITS", "BYTES")
-        for suffix in field_suffixes:
-            name = "%s_%s_%s" % (group, field, suffix)
-            if len(name) > MACRO_NAME_MAX:
-                raise LayoutError(line, "macro %s is %d characters (max %d)"
-                                  % (name, len(name), MACRO_NAME_MAX))
-        for suffix in group_suffixes:
-            name = "%s_%s" % (group, suffix)
-            if len(name) > MACRO_NAME_MAX:
-                raise LayoutError(line, "macro %s is %d characters (max %d)"
-                                  % (name, len(name), MACRO_NAME_MAX))
+        check_macro_names(rec)
         records.append(rec)
 
     return records
@@ -245,26 +247,53 @@ def define(name, value):
     return "#define %-31s %s\n" % (name, value)
 
 
-def render_header(records):
-    out = []
-    out.append("/**\n")
-    out.append(" * @file    app_layout.h\n")
-    out.append(" * @brief   Packed layout of every shared value: position, "
-               "width,\n")
-    out.append(" *          stored range and kind of each field.\n")
-    out.append(" * @owner   Buddy 1 (generated; change tools/layout.csv, "
-               "then make layout)\n")
-    out.append(" * @kind    cfg\n")
-    out.append(" */\n")
-    out.append("\n")
-    out.append("/* GENERATED from tools/layout.csv by tools/gen_layout.py. "
-               "Do not edit. */\n")
-    out.append("\n")
-    out.append("#ifndef APP_LAYOUT_H\n")
-    out.append("#define APP_LAYOUT_H\n")
-    out.append("\n")
-    out.append("#include \"app_types.h\"\n")
+HEADER_TOP = """\
+/**
+ * @file    app_layout.h
+ * @brief   Packed layout of every shared value: position, width,
+ *          stored range and kind of each field.
+ * @owner   Buddy 1 (generated; change tools/layout.csv, then make layout)
+ * @kind    cfg
+ */
 
+/* GENERATED from tools/layout.csv by tools/gen_layout.py. Do not edit. */
+
+#ifndef APP_LAYOUT_H
+#define APP_LAYOUT_H
+
+#include "app_types.h"
+"""
+
+FIELDS_TOP = '''\
+"""
+telem_fields.py - field table of every packed group.
+
+GENERATED from tools/layout.csv by tools/gen_layout.py. Do not edit.
+
+GROUPS[group] lists (field, bits, offset, lsb, unit) in CSV order, which
+is also the order the firmware writes them (LSB first). Decoded value =
+(raw - offset) * lsb, in unit.
+"""
+
+GROUPS = {
+'''
+
+DOC_TOP = """\
+# Data representation
+
+GENERATED from `tools/layout.csv` by `tools/gen_layout.py`. Do not edit;
+change the CSV and run `make layout` in `build_make/`.
+
+Stored value = clamp(value, min, max) + offset, in stored LSB units. *Bits
+needed* = ceil(log2(max - min + 1)). Class S = shared, P = private,
+E = justified exception (natural C type kept; *bits stored* is that type's
+width). Kinds: SAT saturates silently at a sentinel; RNG clamps and sets
+`APP_FAULT_RANGE_CLAMP`; PAD and RAW are exempt from the minimal-width rule.
+"""
+
+
+def render_header(records):
+    out = [HEADER_TOP]
     for group, rows in groups_in_order(records):
         width = rows[0]["group_bits"]
         out.append("\n")
@@ -303,29 +332,12 @@ def render_header(records):
             out.append(define(group + "_BYTES", "((%s_TOTAL_BITS + 7u) / 8u)"
                               % group))
 
-    out.append("\n")
-    out.append("#endif /* APP_LAYOUT_H */\n")
-    out.append("\n")
-    out.append("/*** end of file ***/\n")
+    out.append("\n#endif /* APP_LAYOUT_H */\n\n/*** end of file ***/\n")
     return "".join(out)
 
 
 def render_fields(records):
-    out = []
-    out.append('"""\n')
-    out.append("telem_fields.py - field table of every packed group.\n")
-    out.append("\n")
-    out.append("GENERATED from tools/layout.csv by tools/gen_layout.py. "
-               "Do not edit.\n")
-    out.append("\n")
-    out.append("GROUPS[group] lists (field, bits, offset, lsb, unit) in CSV "
-               "order, which\n")
-    out.append("is also the order the firmware writes them (LSB first). "
-               "Decoded value =\n")
-    out.append("(raw - offset) * lsb, in unit.\n")
-    out.append('"""\n')
-    out.append("\n")
-    out.append("GROUPS = {\n")
+    out = [FIELDS_TOP]
     for group, rows in groups_in_order(records):
         out.append("    %r: [\n" % group)
         for rec in rows:
@@ -343,31 +355,12 @@ def md_cell(text):
 
 
 def render_doc(records):
-    out = []
-    out.append("# Data representation\n")
-    out.append("\n")
-    out.append("GENERATED from `tools/layout.csv` by `tools/gen_layout.py`. "
-               "Do not edit;\n")
-    out.append("change the CSV and run `make layout` in `build_make/`.\n")
-    out.append("\n")
-    out.append("Stored value = clamp(value, min, max) + offset, in stored LSB "
-               "units. *Bits\n")
-    out.append("needed* = ceil(log2(max - min + 1)). Class S = shared, "
-               "P = private,\n")
-    out.append("E = justified exception (natural C type kept; *bits stored* "
-               "is that type's\n")
-    out.append("width). Kinds: SAT saturates silently at a sentinel; RNG "
-               "clamps and sets\n")
-    out.append("`APP_FAULT_RANGE_CLAMP`; PAD and RAW are exempt from the "
-               "minimal-width rule.\n")
-
+    out = [DOC_TOP]
     for owner in OWNERS:
         rows = [rec for rec in records if rec["owner"] == owner]
         if not rows:
             continue
-        out.append("\n")
-        out.append("## %s\n" % owner)
-        out.append("\n")
+        out.append("\n## %s\n\n" % owner)
         out.append("| Field | Group | Range | LSB | Bits needed | Bits stored "
                    "| Kind | Class | Description |\n")
         out.append("|---|---|---|---|---|---|---|---|---|\n")
@@ -381,9 +374,7 @@ def render_doc(records):
                           rec["kind"], rec["class"],
                           md_cell(rec["description"])))
 
-    out.append("\n")
-    out.append("## Groups\n")
-    out.append("\n")
+    out.append("\n## Groups\n\n")
     out.append("| Group | Used bits | Storage bits |\n")
     out.append("|---|---|---|\n")
     for group, rows in groups_in_order(records):
@@ -392,9 +383,7 @@ def render_doc(records):
         storage = width if width > 0 else ((used + 7) // 8) * 8
         out.append("| %s | %d | %d |\n" % (md_cell(group), used, storage))
 
-    out.append("\n")
-    out.append("## Range assumptions\n")
-    out.append("\n")
+    out.append("\n## Range assumptions\n\n")
     for ident, text in ASSUMPTIONS:
         out.append("- **%s** %s\n" % (ident, text))
     return "".join(out)
