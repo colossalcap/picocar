@@ -89,7 +89,7 @@
             throw new Error("version " + version + ", expected " +
                             T.MQ_VERSION);
         }
-        return { version: version, type: mqType, reader: reader };
+        return { type: mqType, reader: reader };
     }
 
     /*
@@ -195,7 +195,7 @@
         if (["mm", "s", "us", "mg", "deg/s", "permille"].indexOf(unit) >= 0 ||
                 lsb !== 1) {
             return String(stored * lsb) +
-                   (unit === "permille" ? "" : unit.split("permille").join(""));
+                   (unit === "permille" ? "" : unit);
         }
         return String(stored);
     }
@@ -356,16 +356,11 @@
 
     return {
         T: T,
-        BitReader: BitReader,
-        payloadBytes: payloadBytes,
         decode: decode,
         decodeEvent: decodeEvent,
         eventText: eventText,
-        unitText: unitText,
         engValue: engValue,
-        speedMmS: speedMmS,
         lineFor: lineFor,
-        header: header,
         commandBytes: commandBytes,
         snapshotText: snapshotText,
         enumName: enumName,

@@ -61,15 +61,8 @@
                  next: "<strong>FAULT</strong>. Fix the cause, then press <strong>RESET</strong>: the car recalibrates from BOOT." }
     };
 
-    /* Which buttons make sense in which state (mission statechart). */
-    var ALLOWED = {
-        start: ["READY"],
-        stop: null,                                 /* always */
-        reset: ["FINISHED", "LINE_LOST_STOP", "FAULT"],
-        summary: null
-    };
-
-    /* What a command should lead to, and how long to wait for it. */
+    /* Where each command works (mission statechart), what it should lead to
+       and how long to wait for it. No "from": works in every state. */
     var EXPECT = {
         start: { from: ["READY"], to: ["RUN"], ms: 3500,
                  wrong: "START only works in READY. After a run, press RESET first." },
@@ -354,8 +347,7 @@
         }
         var e = sensLast.v;
         var age = t - sensLast.t;
-        var hz = sensTimes.filter(function (x) { return x >= t - 5000; }).length / 5;
-        $("sensAge").textContent = "c28/d · " + hz.toFixed(1) + " Hz" + (age > SENS_STALE_MS ? " · stale " + (age / 1000).toFixed(1) + " s" : "");
+        $("sensAge").textContent = "c28/d · " + recentHz(sensTimes).toFixed(1) + " Hz" + (age > SENS_STALE_MS ? " · stale " + (age / 1000).toFixed(1) + " s" : "");
         $("sensAge").style.color = age > SENS_STALE_MS ? "var(--serious)" : "";
         $("sIrL").textContent = e.irl;
         $("sIrR").textContent = e.irr;
@@ -594,20 +586,24 @@
     }
 
     function onProfile(v, t, bytes, topic) {
-        var width = v.WIDTH * 4;
+        var width = D.engValue("MQ_PROF", "WIDTH", v.WIDTH);
         if (width === 0 || width >= T.PROFILE_CLEAR_MM) { width = null; }
         var size = width === null ? "width unavailable" : "measured width " + width + " mm";
         addLog({ kind: "event", topic: topic, type: "PROFILE", text: "Obstacle scanned: " + size + ", nearest " +
-                 v.NEAREST * 4 + " mm, pass " + D.enumName("SIDE", v.SIDE), exact: D.lineFor(topic, bytes), bytes: bytes, t: t });
+                 D.engValue("MQ_PROF", "NEAREST", v.NEAREST) + " mm, pass " + D.enumName("SIDE", v.SIDE), exact: D.lineFor(topic, bytes), bytes: bytes, t: t });
         renderProfile(v, t, width);
     }
 
     /* ---- commands -------------------------------------------------------- */
     function commandAllowed(name) {
-        var list = ALLOWED[name];
-        if ($("unlock").checked || list === null || list === undefined) { return true; }
-        if (!isLive()) { return false; }
-        return list.indexOf(S.sysName) >= 0;
+        if ($("unlock").checked || name === "stop" || !EXPECT[name].from) { return true; }
+        return isLive() && worksInState(name);
+    }
+
+    /* True if the statechart gives this command a meaning in the state. */
+    function worksInState(name) {
+        var from = EXPECT[name].from;
+        return from !== undefined && from.indexOf(S.sysName) >= 0;
     }
 
     function isLive() {
@@ -739,13 +735,7 @@
             lines.push([new Date(r.t).toISOString(), r.topic, r.type, r.text, r.exact || "", r.bytes ? D.hex(r.bytes) : ""]
                 .map(function (c) { return "\"" + String(c).replace(/"/g, "\"\"") + "\""; }).join(","));
         });
-        var blob = new Blob([lines.join("\r\n") + "\r\n"], { type: "text/csv" });
-        var a = document.createElement("a");
-        a.href = URL.createObjectURL(blob);
-        a.download = "c28_log_" + new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19) + ".csv";
-        document.body.appendChild(a);
-        a.click();
-        setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+        download(lines.join("\r\n") + "\r\n", "text/csv", "c28_log_", ".csv");
     }
 
     /* ---- render ---------------------------------------------------------- */
@@ -778,9 +768,13 @@
     }
 
     function rate() {
-        var t = nowMs();
-        var n = S.stateTimes.filter(function (x) { return x >= t - 5000; }).length;
-        return n / 5;
+        return recentHz(S.stateTimes);
+    }
+
+    /* Messages per second over the last 5 s. */
+    function recentHz(times) {
+        var from = nowMs() - 5000;
+        return times.filter(function (x) { return x >= from; }).length / 5;
     }
 
     function renderState() {
@@ -858,10 +852,7 @@
         document.querySelectorAll(".cmdbtn").forEach(function (b) {
             var name = b.getAttribute("data-cmd");
             b.disabled = !S.brokerUp || !commandAllowed(name);
-            var suggest = live && S.brokerUp && (
-                (name === "start" && S.sysName === "READY") ||
-                (name === "stop" && S.sysName === "RUN") ||
-                (name === "reset" && ["FINISHED", "LINE_LOST_STOP", "FAULT"].indexOf(S.sysName) >= 0));
+            var suggest = live && S.brokerUp && worksInState(name);
             b.classList.toggle("suggest", suggest);
         });
         $("mapSend").disabled = !S.brokerUp;
@@ -893,13 +884,13 @@
         setBar("bSteer", -v.STEER / 1000, true);
         $("tOdo").innerHTML = fmtDist(v.ODO_MM).replace(/ (m|mm)$/, "<small>$1</small>");
         $("tLine").textContent = D.enumName("LINE", v.LINE);
-        $("tLine").style.color = v.LINE === 1 ? "var(--critical)" : "";
+        $("tLine").style.color = D.enumName("LINE", v.LINE) === "LOST" ? "var(--critical)" : "";
         $("tMot").textContent = D.enumName("MOT", v.MOT).replace(/_/g, " ");
-        $("tMot").style.color = (v.MOT >= 6) ? "var(--critical)" : "";
+        $("tMot").style.color = ["ESTOP", "STALLED"].indexOf(D.enumName("MOT", v.MOT)) >= 0 ? "var(--critical)" : "";
         $("tPitch").innerHTML = D.engValue("MQ_STATE", "PITCH", v.PITCH).toFixed(1) + "<small>°</small>";
         $("tTurn").innerHTML = v.TURN + "<small>°/s</small>";
         $("tMclass").textContent = D.enumName("MCLASS", v.MCLASS);
-        $("tMclass").style.color = v.MCLASS === 5 ? "var(--critical)" : "";
+        $("tMclass").style.color = D.enumName("MCLASS", v.MCLASS) === "LIFTED" ? "var(--critical)" : "";
         $("tHump").innerHTML = v.HUMP_PEAK + "<small>mm</small>";
         $("tPos").textContent = v.POS_L + " / " + v.POS_R;
 
@@ -964,10 +955,9 @@
 
     function renderProfile(v, t, width) {
         var clear = T.PROFILE_CLEAR_MM;
-        var mm = function (x) { return x * 4; };
-        var nearest = mm(v.NEAREST);
-        var cl = mm(v.CLEAR_L);
-        var cr = mm(v.CLEAR_R);
+        var nearest = D.engValue("MQ_PROF", "NEAREST", v.NEAREST);
+        var cl = D.engValue("MQ_PROF", "CLEAR_L", v.CLEAR_L);
+        var cr = D.engValue("MQ_PROF", "CLEAR_R", v.CLEAR_R);
         var angle = T.SCAN_ANGLE_MIN_DEG + v.ANGLE_STEP * T.SCAN_ANGLE_STEP_DEG;
         var side = D.enumName("SIDE", v.SIDE);
         var txt = function (x) { return x >= clear ? "clear" : x + " mm"; };
@@ -1036,7 +1026,6 @@
             drawChart(ch);
         });
         charts.push(ch);
-        return ch;
     }
 
     function niceStep(range) {
@@ -1253,13 +1242,13 @@
         setConnUi();
         render();
         renderLog();
-        setInterval(function () { render(); }, 500);
+        setInterval(render, 500);
         (function loop() {
             if (!document.hidden) { drawAll(); }
             setTimeout(function () { requestAnimationFrame(loop); }, 100);
         }());
 
-        if (load("auto", "1") === "1" && load("host", "") !== "") {
+        if (load("host", "") !== "") {
             connect();
         }
     }

@@ -222,11 +222,10 @@
         var id = this.allocId();
         var body = concat([u16(id), mqttString(filter),
                            new Uint8Array([qos || 0])]);
-        var p = this.waitAck(id, "SUBACK");
         if (!this.send(packet((SUBSCRIBE << 4) | 0x02, body))) {
             return Promise.reject(new Error("not connected"));
         }
-        return p;
+        return this.waitAck(id, "SUBACK");
     };
 
     /* Resolves when the broker has the message (PUBACK for QoS 1). */
@@ -235,20 +234,18 @@
         var first = (PUBLISH << 4) | (q << 1) | (retain ? 1 : 0);
         var id = 0;
         var parts = [mqttString(topic)];
-        var p = Promise.resolve();
         if (!this.connected) {
             return Promise.reject(new Error("not connected to the broker"));
         }
         if (q === 1) {
             id = this.allocId();
             parts.push(u16(id));
-            p = this.waitAck(id, "PUBACK");
         }
         parts.push(payload);
         if (!this.send(packet(first, concat(parts)))) {
             return Promise.reject(new Error("not connected to the broker"));
         }
-        return p;
+        return q === 1 ? this.waitAck(id, "PUBACK") : Promise.resolve();
     };
 
     MqttWs.prototype.feed = function (chunk) {

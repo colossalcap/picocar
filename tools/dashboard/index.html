@@ -141,13 +141,12 @@ main {
 .span-6 { grid-column: span 6; }
 .span-5 { grid-column: span 5; }
 .span-4 { grid-column: span 4; }
-.span-3 { grid-column: span 3; }
 @media (max-width: 1100px) {
     .span-8, .span-7, .span-5, .span-4 { grid-column: span 12; }
-    .span-6, .span-3 { grid-column: span 6; }
+    .span-6 { grid-column: span 6; }
 }
 @media (max-width: 700px) {
-    .span-6, .span-3 { grid-column: span 12; }
+    .span-6 { grid-column: span 12; }
     main { padding: 12px 16px 32px; gap: 12px; }
     .conn input { width: 110px; }
     header.top { position: static; }
@@ -423,7 +422,7 @@ details.map summary { cursor: pointer; color: var(--text-2); }
 
     <!-- live tiles -->
     <section class="card span-8">
-        <h2>Live readings <span class="spacer"></span><span class="muted" style="text-transform:none;letter-spacing:0" id="tilesNote">from c28/s</span></h2>
+        <h2>Live readings <span class="spacer"></span><span class="muted" style="text-transform:none;letter-spacing:0">from c28/s</span></h2>
         <div class="tiles">
             <div class="tile"><div class="l"><span><span class="swatch" style="background:var(--series-1)"></span>Left wheel</span></div><div class="v num" id="tSpeedL">–</div><div class="bar"><i id="bSpeedL"></i></div></div>
             <div class="tile"><div class="l"><span><span class="swatch" style="background:var(--series-2)"></span>Right wheel</span></div><div class="v num" id="tSpeedR">–</div><div class="bar"><i id="bSpeedR" style="background:var(--series-2)"></i></div></div>
@@ -460,7 +459,7 @@ details.map summary { cursor: pointer; color: var(--text-2); }
     </section>
 
     <!-- raw sensors (debug, c28/d) -->
-    <section class="card span-12" id="sensCard">
+    <section class="card span-12">
         <h2>Raw sensors <span class="spacer"></span><span class="muted num" id="sensAge" style="text-transform:none;letter-spacing:0">c28/d, 5 Hz</span></h2>
         <div class="tiles">
             <div class="tile"><div class="l"><span><span class="swatch" style="background:var(--series-1)"></span>IR left (ADC)</span><span id="sIrLTag"></span></div><div class="v num" id="sIrL">–</div><div class="bar"><i id="bIrL"></i></div></div>
