@@ -211,7 +211,15 @@ def send(host, port, payload, wait_reply_s):
             print("telem_cmd: no answer from the broker", file=sys.stderr)
             return 1
         info = client.publish(TOPIC_CMD, payload, qos=1)
-        info.wait_for_publish(5.0)
+        try:
+            info.wait_for_publish(5.0)
+            delivered = info.is_published()
+        except RuntimeError:                     # the connection is gone
+            delivered = False
+        if not delivered:
+            print("telem_cmd: the broker did not accept the command",
+                  file=sys.stderr)
+            return 1
         print("sent %s to %s" % (payload.hex(" ").upper(), TOPIC_CMD))
         if wait_reply_s > 0 and not got_reply.wait(wait_reply_s):
             print("telem_cmd: no SNAPSHOT reply within %.0f s (is the car "
