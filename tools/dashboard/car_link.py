@@ -26,7 +26,6 @@ Python 3 standard library only.
 """
 
 import argparse
-import functools
 import http.server
 import os
 import socket
@@ -70,8 +69,7 @@ def directed_broadcast(addr):
 
 
 def send_beacons(addrs):
-    """One beacon from each address; returns the addresses that worked."""
-    ok = []
+    """One beacon from each address; an address that fails is skipped."""
     for addr in addrs:
         sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         try:
@@ -79,12 +77,10 @@ def send_beacons(addrs):
             sock.bind((addr, 0))          # leave through this interface
             for dest in ("255.255.255.255", directed_broadcast(addr)):
                 sock.sendto(BEACON, (dest, BEACON_PORT))
-            ok.append(addr)
         except OSError:
             pass
         finally:
             sock.close()
-    return ok
 
 
 def port_open(port):
@@ -103,19 +99,28 @@ def check_broker():
                   flush=True)
 
 
+class DashboardHandler(http.server.SimpleHTTPRequestHandler):
+    """Serves DASH_DIR without printing a line per request."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, directory=DASH_DIR, **kwargs)
+
+    def log_message(self, *_args):
+        pass
+
+
 def serve_dashboard(port):
-    handler = functools.partial(http.server.SimpleHTTPRequestHandler,
-                                directory=DASH_DIR)
-    handler.log_message = lambda *args: None          # keep the console quiet
+    """Starts the HTTP server thread; False if the port cannot be used."""
     try:
-        httpd = http.server.ThreadingHTTPServer(("0.0.0.0", port), handler)
+        httpd = http.server.ThreadingHTTPServer(("0.0.0.0", port),
+                                                DashboardHandler)
     except OSError as err:
         print("car_link: cannot serve the dashboard on port %d (%s); open "
               "tools\\dashboard\\index.html directly instead" % (port, err),
               flush=True)
-        return None
+        return False
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
-    return httpd
+    return True
 
 
 def main(argv):
@@ -140,7 +145,7 @@ def main(argv):
     if args.once:
         return 0
 
-    if not args.no_http and serve_dashboard(args.http) is not None:
+    if not args.no_http and serve_dashboard(args.http):
         print("car_link: dashboard at http://localhost:%d  (phone: "
               "http://%s:%d)" % (args.http, addrs[0] if addrs else "<ip>",
                                  args.http), flush=True)
@@ -150,18 +155,16 @@ def main(argv):
     print("car_link: broadcasting the broker beacon every second; Ctrl+C "
           "to stop", flush=True)
 
-    last_addrs = addrs
     next_check = time.monotonic() + 10.0
     try:
         while True:
             time.sleep(1.0)
             if time.monotonic() >= next_check:
                 next_check = time.monotonic() + 10.0
-                addrs = local_ipv4()
+                last_addrs, addrs = addrs, local_ipv4()
                 if addrs != last_addrs:
                     print("car_link: laptop addresses now %s"
                           % (", ".join(addrs) or "none"), flush=True)
-                    last_addrs = addrs
                 check_broker()
             send_beacons(addrs)
     except KeyboardInterrupt:
