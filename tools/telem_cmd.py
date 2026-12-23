@@ -166,11 +166,8 @@ def self_test():
 def send(host, port, payload, wait_reply_s):
     """Publishes payload on c28/c (QoS 1). With wait_reply_s > 0, waits for
     a SNAPSHOT on c28/e and prints it. Returns the process exit code."""
-    try:
-        import paho.mqtt.client as mqtt
-    except ImportError:
-        print("telem_cmd: needs paho-mqtt (pip install paho-mqtt)",
-              file=sys.stderr)
+    client = telem_decode.new_mqtt_client("telem_cmd")
+    if client is None:
         return 2
 
     subscribed = threading.Event()
@@ -191,10 +188,6 @@ def send(host, port, payload, wait_reply_s):
             print(text, flush=True)
             got_reply.set()
 
-    if hasattr(mqtt, "CallbackAPIVersion"):              # paho-mqtt >= 2.0
-        client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2)
-    else:
-        client = mqtt.Client()
     client.on_connect = on_connect
     client.on_subscribe = on_subscribe
     client.on_message = on_message

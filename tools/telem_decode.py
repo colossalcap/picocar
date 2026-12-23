@@ -108,7 +108,7 @@ def decode_stored(group, reader):
 
 
 def decode_header(data):
-    """Return (version, type). Raises ValueError on a bad header."""
+    """Return (type, reader past the header). Raises ValueError if bad."""
     if len(data) < 1:
         raise ValueError("empty payload")
     reader = BitReader(data)
@@ -116,7 +116,7 @@ def decode_header(data):
     mq_type = reader.read(GROUPS["MQ_HDR"][1][1])
     if version != MQ_VERSION:
         raise ValueError("version %d, expected %d" % (version, MQ_VERSION))
-    return version, mq_type, reader
+    return mq_type, reader
 
 
 def log_text(body):
@@ -126,7 +126,7 @@ def log_text(body):
 
 def decode(data):
     """Return (type_name, group, [(field, stored value)]) for one payload."""
-    _version, mq_type, reader = decode_header(data)
+    mq_type, reader = decode_header(data)
     if mq_type not in TYPE_GROUP:
         raise ValueError("unknown type %d" % mq_type)
     type_name, group = TYPE_GROUP[mq_type]
@@ -173,8 +173,8 @@ def unit_value(group, name, stored, um_per_count):
         if unit == "0.1 deg":
             return "%.1fdeg" % (stored / 10.0)
         if unit in ("mm", "s", "us", "mg", "deg/s", "permille") or lsb != 1:
-            return "%d%s" % (stored * lsb, "" if unit == "permille"
-                             else unit.replace("permille", ""))
+            return "%d%s" % (stored * lsb,
+                             "" if unit == "permille" else unit)
         return "%d" % stored
     return "%d" % stored
 
@@ -251,12 +251,22 @@ def golden(directory):
     return 1 if fails else 0
 
 
-def live(host, port):
+def new_mqtt_client(tool, **kwargs):
+    """A paho-mqtt 1.x or 2.x client; None (and a hint) if not installed."""
     try:
         import paho.mqtt.client as mqtt
     except ImportError:
-        print("telem_decode: live mode needs paho-mqtt "
-              "(pip install paho-mqtt)", file=sys.stderr)
+        print("%s: needs paho-mqtt (pip install paho-mqtt)" % tool,
+              file=sys.stderr)
+        return None
+    if hasattr(mqtt, "CallbackAPIVersion"):              # paho-mqtt >= 2.0
+        return mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, **kwargs)
+    return mqtt.Client(**kwargs)
+
+
+def live(host, port):
+    client = new_mqtt_client("telem_decode")
+    if client is None:
         return 2
     evt_names, um_per_count = read_app_types()
 
@@ -268,10 +278,6 @@ def live(host, port):
         print(stamp, line_for(msg.topic, bytes(msg.payload), evt_names,
                               um_per_count), flush=True)
 
-    if hasattr(mqtt, "CallbackAPIVersion"):              # paho-mqtt >= 2.0
-        client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2)
-    else:
-        client = mqtt.Client()
     client.on_connect = on_connect
     client.on_message = on_message
     client.connect(host, port, keepalive=30)

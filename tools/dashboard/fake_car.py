@@ -55,9 +55,8 @@ TYPE = {name: t for t, (name, _g) in telem_decode.TYPE_GROUP.items()}
 EVT, UM_PER_COUNT = telem_decode.read_app_types()
 EVT = {name: code for code, name in EVT.items()}
 
-MOT_FOLLOW, MOT_BRAKE, MOT_TURN_L = 1, 0, 4
+MOT_BRAKE, MOT_FOLLOW = 0, 1
 END_STOP, END_MARKER, END_FAULT = 0, 1, 3
-STOP_MASK = 0x3AF
 
 
 class BitWriter:
@@ -116,6 +115,8 @@ class FakeCar:
         self.odo_mm = 0.0
         self.pos = [0.0, 0.0]
         self.speed = [0.0, 0.0]
+        self.steer = 0.0
+        self.edges = 0
         self.hump_peak = 0
         self.pitch = 0.0
         self.end_reason = END_STOP
@@ -235,19 +236,20 @@ class FakeCar:
     def publish_sensors(self, now):
         """Raw sensors on c28/d (stored values: 4 mm / 4 mg / 250 us)."""
         moving = self.sys == SYS["RUN"]
-        steer = getattr(self, "steer", 0.0) if moving else 0.0
+        steer = self.steer if moving else 0.0
         ir_l = int(1500 + 1.6 * steer + random.uniform(-60, 60))
         ir_r = int(1500 - 1.6 * steer + random.uniform(-60, 60))
         dist = 2044
         t = now - self.run_start if (moving and self.run_start) else 0.0
         if moving and 15.0 < t < 18.0:
             dist = int(600 - (t - 15.0) * 130)
-        self.edges = getattr(self, "edges", 0) + \
-            (random.randint(2, 5) if moving and 10.8 < t < 11.4 else 0)
+        over_barcode = 10.8 < t < 11.4
+        if over_barcode:
+            self.edges += random.randint(2, 5)
         gap_us = random.randint(10300, 12400)
         self.pub(T_SENS, pack("MQ_SENS", {
             "IR_L": max(0, min(ir_l, 4095)), "IR_R": max(0, min(ir_r, 4095)),
-            "US_MM": dist // 4, "BAR_DO": 1 if 10.8 < t < 11.4 else 0,
+            "US_MM": dist // 4, "BAR_DO": int(over_barcode),
             "BAR_EDGES": self.edges & 0xFF,
             "AX": int((random.uniform(-15, 15) + self.pitch * 1.7) / 4),
             "AY": int(random.uniform(-15, 15) / 4),
@@ -309,7 +311,7 @@ class FakeCar:
 
     def publish_state(self, now):
         moving = self.sys == SYS["RUN"]
-        steer = getattr(self, "steer", 0.0) if moving else 0.0
+        steer = self.steer if moving else 0.0
         turn = (self.speed[0] - self.speed[1]) / 120.0 * 57.3 \
             if moving else 0.0
         if moving and self.pitch > 30:
@@ -350,18 +352,10 @@ def main(argv):
     ap.add_argument("--fault-at", type=float, default=None, metavar="S",
                     help="raise a NO_ECHO fault S seconds into the run")
     args = ap.parse_args(argv)
-    try:
-        import paho.mqtt.client as mqtt
-    except ImportError:
-        print("fake_car: needs paho-mqtt (pip install paho-mqtt)",
-              file=sys.stderr)
+    client = telem_decode.new_mqtt_client("fake_car",
+                                          client_id="c28-fake-car")
+    if client is None:
         return 2
-
-    if hasattr(mqtt, "CallbackAPIVersion"):              # paho-mqtt >= 2.0
-        client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2,
-                             client_id="c28-fake-car")
-    else:
-        client = mqtt.Client(client_id="c28-fake-car")
     offline = bytes([telem_cmd.header(TYPE["OFFLINE"])])     # 0x31
     online = bytes([telem_cmd.header(TYPE["ONLINE"])])       # 0x29
     client.will_set(T_AVAIL, offline, qos=1, retain=True)

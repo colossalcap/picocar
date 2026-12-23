@@ -27,6 +27,8 @@ import csv
 import sys
 import time
 
+import telem_decode
+
 COLUMNS = ("time", "topic", "topic_len", "payload_len", "qos", "packet_len")
 REM_ONE_BYTE_MAX = 127
 
@@ -54,11 +56,8 @@ def main(argv):
                     help="stop after this many seconds (0 = until Ctrl-C)")
     args = ap.parse_args(argv)
 
-    try:
-        import paho.mqtt.client as mqtt
-    except ImportError:
-        print("mqtt_size_log: needs paho-mqtt (pip install paho-mqtt)",
-              file=sys.stderr)
+    client = telem_decode.new_mqtt_client("mqtt_size_log")
+    if client is None:
         return 2
 
     out = sys.stdout if args.out == "-" else open(args.out, "w", newline="",
@@ -74,10 +73,6 @@ def main(argv):
                                  time.time()))
         out.flush()
 
-    if hasattr(mqtt, "CallbackAPIVersion"):              # paho-mqtt >= 2.0
-        client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2)
-    else:
-        client = mqtt.Client()
     client.on_connect = on_connect
     client.on_message = on_message
     client.connect(args.host, args.port, keepalive=30)
