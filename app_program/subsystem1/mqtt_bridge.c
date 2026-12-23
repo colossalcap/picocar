@@ -39,10 +39,8 @@
 #define BRIDGE_MAP_LEN        (2u)     /* MAP: header + MQ_MAP byte       */
 #define BRIDGE_LOG_ARGS       (3u)     /* app_log() takes three arguments */
 #define BRIDGE_DEC_DIGITS     (10u)    /* 4294967295                      */
-#define BRIDGE_HEX_DIGITS     (8u)
 #define BRIDGE_DEC_BASE       (10u)
-#define BRIDGE_HEX_SHIFT      (4u)
-#define BRIDGE_HEX_MASK       (0xFu)
+#define BRIDGE_HEX_BASE       (16u)
 
 #if (BRIDGE_CMD_GAP_10MS < 1u) || (BRIDGE_CMD_GAP_10MS > PRV_CMD_T_LAST_MAX)
 #error "TELEM_CMD_MIN_GAP_MS no longer fits the 16-bit 10 ms time stamps"
@@ -52,6 +50,12 @@
 #endif
 
 /* ---- private data ---------------------------------------------------- */
+
+/* Mission event of each BRIDGE_CMD_* (SNAP: mission builds the reply). */
+static uint8_t const     g_cmd_evt[BRIDGE_CMD_COUNT] =
+{
+    APP_EVT_START, APP_EVT_STOP, APP_EVT_RESET, APP_EVT_MAP, APP_EVT_SNAPSHOT
+};
 
 /* Both written only by the radio task (rule 1). PRV_CMD_T: one 16-bit
    time stamp per command type. PRV_BRIDGE (command drops, publish drops,
@@ -77,8 +81,8 @@ static uint32_t bridge_put_char(char * p_out, uint32_t size, uint32_t len,
                                 char chr);
 static uint32_t bridge_put_dec(char * p_out, uint32_t size, uint32_t len,
                                int32_t value);
-static uint32_t bridge_put_hex(char * p_out, uint32_t size, uint32_t len,
-                               uint32_t value);
+static uint32_t bridge_put_uint(char * p_out, uint32_t size, uint32_t len,
+                                uint32_t value, uint32_t base);
 
 /* ---- public functions ------------------------------------------------- */
 
@@ -242,47 +246,18 @@ uint32_t mqtt_bridge_availability(bool b_is_online, uint8_t * p_buf,
  */
 void mqtt_bridge_post_command(uint8_t const * p_payload, uint32_t length)
 {
-    uint32_t       map_val = 0u;
+    uint32_t       map_val = 0u;   /* stays 0 for every other command */
     uint32_t const cmd_idx = bridge_parse_command(p_payload, length,
                                                   &map_val);
-    uint32_t       evt     = APP_EVT_START;
-    uint32_t       value   = 0u;
 
-    if (BRIDGE_CMD_NONE == cmd_idx)
-    {
-        bridge_count_cmd_drop();
-    }
-    else if (!bridge_rate_ok(cmd_idx))
+    if ((BRIDGE_CMD_NONE == cmd_idx) || (!bridge_rate_ok(cmd_idx)))
     {
         bridge_count_cmd_drop();
     }
     else
     {
-        switch (cmd_idx)
-        {
-            case BRIDGE_CMD_STOP:
-                evt = APP_EVT_STOP;
-                break;
-
-            case BRIDGE_CMD_RESET:
-                evt = APP_EVT_RESET;
-                break;
-
-            case BRIDGE_CMD_MAP:
-                evt   = APP_EVT_MAP;
-                value = map_val;
-                break;
-
-            case BRIDGE_CMD_SNAP:
-                evt = APP_EVT_SNAPSHOT;   /* mission builds the reply */
-                break;
-
-            default:   /* BRIDGE_CMD_START */
-                evt = APP_EVT_START;
-                break;
-        }
         /* a full K4 sets APP_FAULT_QUEUE_OVERFLOW inside mission */
-        (void) mission_post_event(evt, value);
+        (void) mission_post_event(g_cmd_evt[cmd_idx], map_val);
     }
 }
 
@@ -422,7 +397,7 @@ static uint32_t bridge_parse_command(uint8_t const * p_payload,
     }
     if (APP_MQ_VERSION != version)
     {
-        cmd_idx = BRIDGE_CMD_NONE;   /* also: no payload at all */
+        /* wrong version, or no payload at all: BRIDGE_CMD_NONE */
     }
     else if (BRIDGE_CMD_LEN == length)
     {
@@ -444,7 +419,7 @@ static uint32_t bridge_parse_command(uint8_t const * p_payload,
         }
         else
         {
-            cmd_idx = BRIDGE_CMD_NONE;
+            /* not a 1-byte command */
         }
     }
     else if ((BRIDGE_MAP_LEN == length) && (APP_MQ_TYPE_CMD_MAP == type))
@@ -461,7 +436,7 @@ static uint32_t bridge_parse_command(uint8_t const * p_payload,
     }
     else
     {
-        cmd_idx = BRIDGE_CMD_NONE;   /* wrong length for the type */
+        /* wrong length for the type */
     }
 
     return cmd_idx;
@@ -571,7 +546,8 @@ static uint32_t bridge_format(char * p_out, uint32_t size,
             else if ('x' == chr)
             {
                 /* cast: %x prints the 32-bit pattern, as tm_printf does */
-                len = bridge_put_hex(p_out, size, len, (uint32_t) arg);
+                len = bridge_put_uint(p_out, size, len, (uint32_t) arg,
+                                      BRIDGE_HEX_BASE);
             }
             else
             {
@@ -627,69 +603,50 @@ static uint32_t bridge_put_char(char * p_out, uint32_t size, uint32_t len,
  * @param   len    bytes used so far
  * @param   value  number
  * @return  new length
- * @context radio task (division allowed: a few lines per second)
+ * @context radio task
  */
 static uint32_t bridge_put_dec(char * p_out, uint32_t size, uint32_t len,
                                int32_t value)
 {
-    char     digits[BRIDGE_DEC_DIGITS] = {'\0'};
-    uint32_t mag   = 0u;
-    uint32_t count = 0u;
-    uint32_t used  = len;
+    uint32_t mag  = (uint32_t) value;   /* cast: right when value >= 0 */
+    uint32_t used = len;
 
     if (value < 0)
     {
         used = bridge_put_char(p_out, size, used, '-');
-        /* cast: two's complement magnitude, also right for INT32_MIN */
-        mag  = 0u - (uint32_t) value;
-    }
-    else
-    {
-        mag = (uint32_t) value;   /* cast: value >= 0 */
+        mag  = 0u - mag;   /* two's complement: also right for INT32_MIN */
     }
 
-    do
-    {
-        /* cast: one decimal digit, 0..9 */
-        digits[count] = (char) ('0' + (char) (mag % BRIDGE_DEC_BASE));
-        mag /= BRIDGE_DEC_BASE;
-        count++;
-    } while ((0u != mag) && (count < BRIDGE_DEC_DIGITS));
-
-    while (count > 0u)
-    {
-        count--;
-        used = bridge_put_char(p_out, size, used, digits[count]);
-    }
-
-    return used;
+    return bridge_put_uint(p_out, size, used, mag, BRIDGE_DEC_BASE);
 }
 
 /**
- * bridge_put_hex
- * @brief   Appends a number in lower-case hexadecimal, no leading zeros.
+ * bridge_put_uint
+ * @brief   Appends an unsigned number, no leading zeros, lower-case
+ *          hexadecimal digits.
  * @param   p_out  output text
  * @param   size   bytes available
  * @param   len    bytes used so far
  * @param   value  number
+ * @param   base   BRIDGE_DEC_BASE or BRIDGE_HEX_BASE
  * @return  new length
- * @context radio task
+ * @context radio task (division allowed: a few lines per second)
  */
-static uint32_t bridge_put_hex(char * p_out, uint32_t size, uint32_t len,
-                               uint32_t value)
+static uint32_t bridge_put_uint(char * p_out, uint32_t size, uint32_t len,
+                                uint32_t value, uint32_t base)
 {
-    static char const hex[] = "0123456789abcdef";
-    char              digits[BRIDGE_HEX_DIGITS] = {'\0'};
+    static char const symbols[] = "0123456789abcdef";
+    char              digits[BRIDGE_DEC_DIGITS] = {'\0'};
     uint32_t          mag   = value;
     uint32_t          count = 0u;
     uint32_t          used  = len;
 
     do
     {
-        digits[count] = hex[mag & BRIDGE_HEX_MASK];
-        mag >>= BRIDGE_HEX_SHIFT;
+        digits[count] = symbols[mag % base];
+        mag /= base;
         count++;
-    } while ((0u != mag) && (count < BRIDGE_HEX_DIGITS));
+    } while ((0u != mag) && (count < BRIDGE_DEC_DIGITS));
 
     while (count > 0u)
     {
