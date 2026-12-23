@@ -13,7 +13,7 @@
 #include "../app.h"
 #include "telem_bin.h"
 
-extern ER   telem_init(void);   /* creates K7, K11 */
+extern ER   telem_init(void);   /* creates K7, K11, K13 */
 extern ER   telem_start(void);  /* starts telem_task */
 
 /* mission_task only. All TMO_POL; false if K7 is full (counted). */

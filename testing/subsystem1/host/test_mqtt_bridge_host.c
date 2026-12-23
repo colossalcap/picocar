@@ -198,7 +198,7 @@ static void post_cmd(uint32_t mq_type)
 
 int main(void)
 {
-    uint8_t      buf[MQTT_BRIDGE_TX_MAX];
+    uint8_t      buf[1u + TELEM_LOG_TEXT_MAX];
     uint8_t      msg[MOCK_MSG_MAX];
     uint8_t      cmd[3]  = {0u, 0u, 0u};
     uint8_t      type    = 0xFFu;

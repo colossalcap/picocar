@@ -27,8 +27,6 @@
 #define TEST_TEL_WAIT_MS       (250u)   /* > one 200 ms state slot       */
 #define TEST_TEL_NO_BLOCK_US   (1000u)  /* a TMO_POL call is far faster  */
 #define TEST_TEL_CMD_GAP_MS    (50u)
-
-#define TEST_TEL_PAYLOAD_MAX   (APP_MQ_PAYLOAD_MAX)
 #endif
 
 /* ---- public functions ------------------------------------------------- */
@@ -45,8 +43,8 @@
 void test_telem_run(void)
 {
 #if APP_TEST
-    uint8_t  buf[MQTT_BRIDGE_TX_MAX] = {0u};
-    uint8_t  payload[TEST_TEL_PAYLOAD_MAX] = {0u};
+    uint8_t  buf[APP_MQ_PAYLOAD_MAX] = {0u};
+    uint8_t  payload[APP_MQ_PAYLOAD_MAX] = {0u};
     uint8_t  stop_cmd    = 0u;
     uint32_t pay_len     = 0u;
     uint8_t  mq_type     = 0u;
@@ -78,7 +76,7 @@ void test_telem_run(void)
     {
         start_us = sys_tick_now_us();
         ercd     = tk_snd_mbf(telem_k11_id(), payload,
-                              (INT) pay_len, /* cast: 6 bytes */
+                              (INT) pay_len, /* cast: 18 bytes */
                               TMO_POL);
         took_us  = sys_tick_now_us() - start_us;
         if (E_OK == ercd)
