@@ -109,7 +109,6 @@
         state: null,                 /* last decoded STATE values */
         stateAt: 0,
         sysName: null,
-        prevSys: null,
         runStartedAt: null,
         hb: null,
         hbAt: 0,
@@ -119,7 +118,8 @@
         msgs: 0,
         rejects: 0,
         pendingCmd: null,
-        lastSend: {}
+        lastSend: {},
+        sentAt: {}                   /* our commands not echoed yet: hex -> time */
     };
     var hist = [];                   /* {t, sl, sr, steer, pitch, turn} */
     var shist = [];                  /* {t, irl, irr, us, ax, ay, azd, gap, edges} */
@@ -477,9 +477,8 @@
         S.stateTimes.push(t);
         while (S.stateTimes.length && S.stateTimes[0] < t - 5000) { S.stateTimes.shift(); }
         if (name !== S.sysName) {
-            S.prevSys = S.sysName;
-            if (name === "RUN") { S.runStartedAt = t; }
-            if (S.sysName !== null) {
+            if (S.sysName !== null) {         /* null: joined a run part-way */
+                if (name === "RUN") { S.runStartedAt = t; }
                 addLog({ kind: "state", topic: TOPIC.STATE, type: "STATE", text: "State " + S.sysName + " → " + name, t: t });
             }
         }
@@ -566,9 +565,9 @@
 
     function onCommandEcho(topic, d, bytes, t) {
         /* Our own command (or another laptop's) coming back from c28/#. */
-        var mine = S.lastEcho && S.lastEcho.hex === D.hex(bytes) && t - S.lastEcho.t < 3000;
-        if (mine) {
-            S.lastEcho = null;
+        var key = D.hex(bytes);
+        if (t - S.sentAt[key] < 3000) {
+            delete S.sentAt[key];
             return;                                /* already logged as sent */
         }
         addLog({ kind: "cmd", topic: topic, type: d.typeName, text: "Command from another client: " + D.lineFor(topic, bytes), bytes: bytes, t: t });
@@ -636,7 +635,7 @@
         var exp = EXPECT[name];
         var warnWrong = exp.from && isLive() && exp.from.indexOf(S.sysName) < 0;
         S.pendingCmd = { name: name, label: label, t: t, from: S.sysName, exp: exp, acked: false };
-        S.lastEcho = { hex: D.hex(bytes), t: t };
+        S.sentAt[D.hex(bytes)] = t;
         addLog({ kind: "cmd", topic: TOPIC.CMD, type: "CMD_" + (name === "summary" ? "SNAP" : label),
                  text: "Sent " + label + (name === "map" ? " '" + ch + "' → " + bar.toUpperCase() : ""), bytes: bytes, t: t });
         setFeedback("wait", "<strong>" + label + "</strong> sent (" + D.hex(bytes) + ")… waiting for the broker." +
