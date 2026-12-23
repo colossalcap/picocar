@@ -71,8 +71,6 @@ EVT_GROUP_ALIAS = {
 }
 
 SPEED_WINDOW_MS = 50
-WHEEL_CIRC_UM_DEFAULT = 204000
-COUNTS_PER_REV_DEFAULT = 585
 
 
 class BitReader:
@@ -149,20 +147,16 @@ def decode(data):
 def read_app_types():
     """APP_EVT_* names and the wheel constants from app_types.h."""
     evt_names = {}
-    consts = {"APP_WHEEL_CIRC_UM": WHEEL_CIRC_UM_DEFAULT,
-              "APP_COUNTS_PER_REV": COUNTS_PER_REV_DEFAULT}
-    try:
-        with open(APP_TYPES_H, encoding="utf-8") as fh:
-            for line in fh:
-                m = re.match(r"#define\s+APP_EVT_(\w+)\s+\((\d+)u\)", line)
-                if m and m.group(1) not in ("COUNT", "TYPE_BITS"):
-                    evt_names[int(m.group(2))] = m.group(1)
-                m = re.match(r"#define\s+(APP_WHEEL_CIRC_UM|"
-                             r"APP_COUNTS_PER_REV)\s+\((\d+)u\)", line)
-                if m:
-                    consts[m.group(1)] = int(m.group(2))
-    except OSError:
-        pass
+    consts = {}
+    with open(APP_TYPES_H, encoding="utf-8") as fh:
+        for line in fh:
+            m = re.match(r"#define\s+APP_EVT_(\w+)\s+\((\d+)u\)", line)
+            if m and m.group(1) not in ("COUNT", "TYPE_BITS"):
+                evt_names[int(m.group(2))] = m.group(1)
+            m = re.match(r"#define\s+(APP_WHEEL_CIRC_UM|"
+                         r"APP_COUNTS_PER_REV)\s+\((\d+)u\)", line)
+            if m:
+                consts[m.group(1)] = int(m.group(2))
     circ = consts["APP_WHEEL_CIRC_UM"]
     cpr = consts["APP_COUNTS_PER_REV"]
     um_per_count = (circ + cpr // 2) // cpr     # same rounding as app_types.h
