@@ -229,14 +229,20 @@ int main(void)
                          && (APP_EVT_RESET == g_post_type[3]),
                "rate limit is per command type");
 
-    /* the 16-bit 10 ms clock wraps every 655.36 s: still per-gap */
-    g_now_us = 5100000u + 655360000u;  /* START was accepted at 5.1 s */
+    /* The 16-bit 10 ms clock repeats every 655.36 s. The radio task polls
+       mqtt_bridge_take() in between, which forgets the old time stamp, so
+       a command sent exactly one wrap later is not mistaken for a repeat. */
+    g_now_us = 5300000u;               /* START was accepted at 5.1 s */
+    (void) mqtt_bridge_take(buf, sizeof(buf), &type);
+    g_now_us = 5100000u + 655360000u;
     post_cmd(APP_MQ_TYPE_CMD_START);
-    HOST_CHECK("S1-U12", (4u == g_posts) && (1u == new_cmd_drops()),
-               "same 16-bit stamp after a wrap is rate-limited");
-    g_now_us += 100000u;
+    HOST_CHECK("S1-U12", (5u == g_posts) && (0u == new_cmd_drops()),
+               "same 16-bit stamp one wrap later is accepted");
+    g_now_us += 50000u;
+    (void) mqtt_bridge_take(buf, sizeof(buf), &type);
     post_cmd(APP_MQ_TYPE_CMD_START);
-    HOST_CHECK("S1-U12", 5u == g_posts, "accepted 100 ms later");
+    HOST_CHECK("S1-U12", (5u == g_posts) && (1u == new_cmd_drops()),
+               "a real repeat 50 ms later is still rate-limited");
 
     /* MAP: 2 bytes, byte 1 = MQ_MAP (char 0..42, cmd 0..3) */
     g_now_us += 1000000u;

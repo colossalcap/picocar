@@ -72,6 +72,10 @@ static uint32_t          g_log_drops_told = 0u;
 
 static uint32_t bridge_parse_command(uint8_t const * p_payload,
                                      uint32_t length, uint32_t * p_map);
+static uint16_t bridge_now_10ms(void);
+static uint32_t bridge_seen_mask(void);
+static bool     bridge_gap_passed(uint32_t cmd_idx, uint16_t now_10ms);
+static void     bridge_forget_old_cmds(void);
 static bool     bridge_rate_ok(uint32_t cmd_idx);
 static void     bridge_count_cmd_drop(void);
 static void     bridge_count(uint32_t pos, uint32_t bits, int32_t max);
@@ -90,6 +94,8 @@ static uint32_t bridge_put_uint(char * p_out, uint32_t size, uint32_t len,
  * mqtt_bridge_take
  * @brief   Takes the next queued payload from K11 without waiting. The
  *          K11 message is the binary payload; its type is MQ_HDR.TYPE.
+ *          Polled every 50 ms while connected, so it also expires old
+ *          command time stamps (bridge_forget_old_cmds).
  * @param   p_buf      output buffer
  * @param   buf_size   size of p_buf
  * @param   p_mq_type  receives APP_MQ_TYPE_*
@@ -104,6 +110,8 @@ uint32_t mqtt_bridge_take(uint8_t * p_buf, uint32_t buf_size,
     uint32_t copied = 0u;
     uint32_t idx    = 0u;
     INT      rcv    = 0;
+
+    bridge_forget_old_cmds();
 
     if ((NULL != p_buf) && (NULL != p_mq_type) && (0 < telem_k11_id()))
     {
@@ -443,37 +451,89 @@ static uint32_t bridge_parse_command(uint8_t const * p_payload,
 }
 
 /**
+ * bridge_now_10ms
+ * @brief   Low 16 bits of the time in units of 10 ms (wraps every 655 s).
+ * @return  0..65535
+ * @context radio task (division allowed: event time)
+ */
+static uint16_t bridge_now_10ms(void)
+{
+    /* cast: keep the low 16 bits; wraps by design */
+    return (uint16_t) (sys_tick_now_us() / BRIDGE_US_PER_10MS);
+}
+
+/**
+ * bridge_seen_mask
+ * @brief   Command types whose time stamp still counts for the rate limit.
+ * @return  one bit per BRIDGE_CMD_*
+ * @context radio task
+ */
+static uint32_t bridge_seen_mask(void)
+{
+    return app_bits_get(g_bridge_word, PRV_BRIDGE_CMD_SEEN_POS,
+                        PRV_BRIDGE_CMD_SEEN_BITS);
+}
+
+/**
+ * bridge_gap_passed
+ * @brief   Whether TELEM_CMD_MIN_GAP_MS has passed since the last accepted
+ *          command of this type.
+ * @param   cmd_idx   BRIDGE_CMD_* (< BRIDGE_CMD_COUNT)
+ * @param   now_10ms  bridge_now_10ms()
+ * @return  true if the gap has passed
+ * @context radio task
+ */
+static bool bridge_gap_passed(uint32_t cmd_idx, uint16_t now_10ms)
+{
+    /* cast: unsigned 16-bit difference, wraps by design */
+    uint16_t const gap = (uint16_t) (now_10ms - g_cmd_last_10ms[cmd_idx]);
+
+    return (gap >= BRIDGE_CMD_GAP_10MS);
+}
+
+/**
+ * bridge_forget_old_cmds
+ * @brief   Clears the seen bit of every command whose gap has passed. The
+ *          16-bit stamps repeat every 655.36 s: an old one left in place
+ *          would make a much later STOP look like a repeat and drop it.
+ * @context radio task (polled; reads the clock only after a command)
+ */
+static void bridge_forget_old_cmds(void)
+{
+    uint32_t seen     = bridge_seen_mask();
+    uint16_t now_10ms = 0u;
+    uint32_t idx      = 0u;
+
+    if (0u != seen)
+    {
+        now_10ms = bridge_now_10ms();
+        for (idx = 0u; idx < BRIDGE_CMD_COUNT; idx++)
+        {
+            if (bridge_gap_passed(idx, now_10ms))
+            {
+                seen &= ~(1u << idx);
+            }
+        }
+        g_bridge_word = app_bits_put(g_bridge_word, PRV_BRIDGE_CMD_SEEN_POS,
+                                     PRV_BRIDGE_CMD_SEEN_BITS, seen);
+    }
+}
+
+/**
  * bridge_rate_ok
- * @brief   One command per type per TELEM_CMD_MIN_GAP_MS. Times are kept
- *          as 16-bit counts of 10 ms; only differences of 100 ms matter,
- *          so the wrap every 655 s is harmless. Records the time when the
- *          command is accepted.
+ * @brief   One command per type per TELEM_CMD_MIN_GAP_MS. Records the time
+ *          when the command is accepted.
  * @param   cmd_idx  BRIDGE_CMD_* (< BRIDGE_CMD_COUNT)
  * @return  true if the command may be posted
- * @context radio task (division allowed: event time)
+ * @context radio task
  */
 static bool bridge_rate_ok(uint32_t cmd_idx)
 {
-    /* cast: keep the low 16 bits of the 10 ms count; wraps by design */
-    uint16_t const now_10ms = (uint16_t) (sys_tick_now_us()
-                                          / BRIDGE_US_PER_10MS);
+    uint16_t const now_10ms = bridge_now_10ms();
     uint32_t const bit      = 1u << cmd_idx;
-    uint32_t const seen     = app_bits_get(g_bridge_word,
-                                           PRV_BRIDGE_CMD_SEEN_POS,
-                                           PRV_BRIDGE_CMD_SEEN_BITS);
-    bool           b_is_ok  = false;
-    uint16_t       gap      = 0u;
-
-    if (0u == (seen & bit))
-    {
-        b_is_ok = true;
-    }
-    else
-    {
-        /* cast: unsigned 16-bit difference, wraps by design */
-        gap     = (uint16_t) (now_10ms - g_cmd_last_10ms[cmd_idx]);
-        b_is_ok = (gap >= BRIDGE_CMD_GAP_10MS);
-    }
+    uint32_t const seen     = bridge_seen_mask();
+    bool const     b_is_ok  = (0u == (seen & bit))
+                              || bridge_gap_passed(cmd_idx, now_10ms);
 
     if (b_is_ok)
     {

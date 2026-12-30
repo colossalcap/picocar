@@ -223,7 +223,7 @@ PRV_TEL,32,UPTIME_HI,16,1,s,0,65535,0,SAT,P,B1,Uptime seconds
 PRV_TEL_K7,8,DROPS,8,1,count,0,255,0,SAT,P,B1,K7 drops; written only in mission_task context
 PRV_BRIDGE,32,CMD_DROPS,8,1,count,0,255,0,SAT,P,B1,Rejected or rate-limited commands
 PRV_BRIDGE,32,PUB_DROPS,8,1,count,0,255,0,SAT,P,B1,Payloads abandoned after 2 publish tries
-PRV_BRIDGE,32,CMD_SEEN,5,1,mask,0,31,0,RAW,P,B1,One bit per command type (START STOP RESET MAP SNAP) set at its first acceptance; a mask so RAW; radio task only
+PRV_BRIDGE,32,CMD_SEEN,5,1,mask,0,31,0,RAW,P,B1,One bit per command type (START STOP RESET MAP SNAP) set when accepted and cleared once its 100 ms gap has passed; a mask so RAW; radio task only
 PRV_MQTT,16,BACKOFF,2,1,exponent,0,3,0,RNG,P,B1,Back-off 1 2 4 8 s; radio task only
 PRV_MQTT,16,PEND_TRIES,2,1,count,0,2,0,RNG,P,B1,Publish tries of the pending payload
 PRV_MQTT,16,PEND_LEN,5,1,byte,0,20,0,RNG,P,B1,Pending payload length (0 = none)

@@ -74,7 +74,7 @@ width). Kinds: SAT saturates silently at a sentinel; RNG clamps and sets
 | DROPS | PRV_TEL_K7 | 0..255 × 1 count | 1 | 8 | 8 | SAT | P | K7 drops; written only in mission_task context |
 | CMD_DROPS | PRV_BRIDGE | 0..255 × 1 count | 1 | 8 | 8 | SAT | P | Rejected or rate-limited commands |
 | PUB_DROPS | PRV_BRIDGE | 0..255 × 1 count | 1 | 8 | 8 | SAT | P | Payloads abandoned after 2 publish tries |
-| CMD_SEEN | PRV_BRIDGE | 0..31 × 1 mask | 1 | 5 | 5 | RAW | P | One bit per command type (START STOP RESET MAP SNAP) set at its first acceptance; a mask so RAW; radio task only |
+| CMD_SEEN | PRV_BRIDGE | 0..31 × 1 mask | 1 | 5 | 5 | RAW | P | One bit per command type (START STOP RESET MAP SNAP) set when accepted and cleared once its 100 ms gap has passed; a mask so RAW; radio task only |
 | BACKOFF | PRV_MQTT | 0..3 × 1 exponent | 1 | 2 | 2 | RNG | P | Back-off 1 2 4 8 s; radio task only |
 | PEND_TRIES | PRV_MQTT | 0..2 × 1 count | 1 | 2 | 2 | RNG | P | Publish tries of the pending payload |
 | PEND_LEN | PRV_MQTT | 0..20 × 1 byte | 1 | 5 | 5 | RNG | P | Pending payload length (0 = none) |
