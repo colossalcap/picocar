@@ -22,7 +22,7 @@ CFLAGS  := -std=c99 -Wall -Wextra -Werror -pedantic -Wconversion \
 
 MOCK    := -Imock
 
-.PHONY: all odometry speed_pid flags motion_task motion_cmd
+.PHONY: all odometry speed_pid flags motion_task motion_cmd clean
 all: odometry speed_pid flags motion_task motion_cmd
 
 test_odometry_host.out: test_odometry_host.c $(S2_DIR)/odometry.c \
@@ -68,3 +68,6 @@ test_motion_cmd_host.out: test_motion_cmd_host.c mock/tk/tkernel.h \
 
 motion_cmd: test_motion_cmd_host.out
 	./test_motion_cmd_host.out
+
+clean:
+	rm -f *.out

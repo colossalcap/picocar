@@ -15,7 +15,7 @@ CFLAGS  := -std=c99 -Wall -Wextra -Werror -pedantic -Wconversion \
            -Wsign-conversion -I../../host -I$(APP_DIR) -I$(S4_DIR) \
            -I$(S2_DIR)
 
-.PHONY: all terrain fifo imu_diag
+.PHONY: all terrain fifo imu_diag clean
 all: terrain fifo imu_diag
 
 test_terrain_host.out: test_terrain_host.c $(S4_DIR)/terrain.c \
@@ -47,3 +47,6 @@ test_imu_diag_host.out: test_imu_diag_host.c $(S4_DIR)/imu.c \
 
 imu_diag: test_imu_diag_host.out
 	./test_imu_diag_host.out
+
+clean:
+	rm -f *.out
