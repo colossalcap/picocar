@@ -113,8 +113,10 @@ void drv_ultrasonic_trigger(void) {
   if (w > 38000u) w = 38000u;
   obstacle_echo_isr(DRV_GPIO_IRQ_RISE, g_now + 500u);
   obstacle_echo_isr(DRV_GPIO_IRQ_FALL, g_now + 500u + w); }
-static uint32_t ev[64], evv[64], evsafety[64], evlegs[64], evservo[64]; static int nev;
+#define EV_MAX (64)
+static uint32_t ev[EV_MAX], evv[EV_MAX], evsafety[EV_MAX], evlegs[EV_MAX], evservo[EV_MAX]; static int nev;
 bool mission_post_event(uint32_t t, uint32_t v) { status_board_t s; status_board_read(&s);
+  if (nev >= EV_MAX) { printf("[TEST] sim_obstacle FAIL  event log full: reset nev in the test\n"); exit(1); }
   ev[nev] = t; evv[nev] = v; evsafety[nev] = g_safety; evlegs[nev] = status_board_leg_lateral(&s); evservo[nev] = g_servo; nev++; return true; }
 static int pass_n, fail_n;
 #define CHECK(id, c, d) do { if (c) { pass_n++; printf("[TEST] %s PASS  %s\n", id, d); } else { fail_n++; printf("[TEST] %s FAIL  %s (line %d) state=%u servo=%u nev=%d\n", id, d, __LINE__, g_state, g_servo, nev); } } while (0)
@@ -446,6 +448,7 @@ int main(void) {
       size_t const bi = i % nb;
       w_fringe_mm = fringe_mm[i / nb];
       status_board_t sb; int width, err; int est = -1; char const *q;
+      nev = 0;
       g_modes = APP_MODE_RESUME; w_mode = 0; w_dist = 1000; cyc(); g_modes = 0; cyc();
       w_dist = 380; cyc(); cyc(); w_dist = 196; cyc(); cyc();      /* -> STOPPED */
       if (APP_SCAN_STOPPED != g_state) printf("   S5-U83: not STOPPED before the scan (%u)\n", g_state);
