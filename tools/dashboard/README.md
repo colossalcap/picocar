@@ -110,7 +110,7 @@ install: just open `index.html`.
 5. Open `http://localhost:8000` (or double-click `index.html`). Broker
    address `localhost`, port `9001`, press **Connect**. The page
    remembers them and reconnects by itself if the broker restarts.
-4. The three pills show where a problem is: **Broker** (page to Mosquitto),
+6. The three pills show where a problem is: **Broker** (page to Mosquitto),
    **Car** (ONLINE / OFFLINE on `c28/a`, OFFLINE is the car's last will) and
    **Telemetry** (STATE messages at 5 Hz; "stale" after 1.5 s without one).
 

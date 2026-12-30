@@ -30,16 +30,17 @@ Test IDs never change and are never reused, even if a test is dropped.
 1. **Define it first.** Add a row to the *Test cases* table in the right
    `TEST_LOG.md`: ID, what it checks, how, and the expected result.
 2. **Automate it if you can.** Add a `TEST_CHECK` with the same ID to
-   `app_program/subsystemN/subsystemN_test.c` (see `app_program/test_report.h`).
+   the matching `app_program/subsystemN/test_*.c` (see `app_program/test_report.h`).
    A test that needs eyes or instruments (an LED blinks, a motor turns, a
    scope shows 1 kHz) is a *manual* test. Write its steps in the table instead.
 3. **Build the test image and flash it.**
    ```sh
    cd build_make
-   make TEST=1 -j8        # -> mtk3pico_smp1_usb_cdc_wifi_test.uf2
+   make SMP=0 NET=lwip MQTT=1 TEST=1 -j8
+   # -> mtk3pico_smp0_usb_cdc_wifi_lwip_mqtt_test.uf2
    ```
    The test image runs every subsystem's tests at power-up and prints one
-   `[TEST] <ID> PASS|FAIL` line per check. (A normal `make` leaves the tests out.)
+   `[TEST] <ID> PASS|FAIL` line per check. (Without `TEST=1` the tests are left out.)
 4. **Save the console output** to `logs/`, named `YYYY-MM-DD_<what>.txt`:
    ```sh
    # macOS (find the port name with: ls /dev/cu.usbmodem*)
