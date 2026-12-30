@@ -1,0 +1,26 @@
+name: Tests
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  host-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Unit tests and simulations
+        run: make -C testing/host
+
+      - name: Coding standard (BARR-C)
+        run: bash tools/barr_check.sh
+
+      - name: Generated files are up to date
+        run: |
+          python3 tools/gen_layout.py
+          python3 tools/dashboard/gen_tables.py
+          git diff --exit-code
